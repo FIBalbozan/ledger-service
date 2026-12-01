@@ -1,6 +1,8 @@
 # CLAUDE.md — Ledger Service
 
 Portfolio project: a production-quality **double-entry ledger service** in C#/.NET 11.
+README.md explains the system for readers; design rationale lives in `docs/adr/` (add a new ADR for any decision
+an interviewer could ask "why?" about, and keep README test counts and links in sync).
 Code quality, tests and documentation matter more than feature count; every design decision must be explainable.
 Current status, phase checklist and open decisions live in `docs/PROGRESS.md` — read it first when resuming.
 

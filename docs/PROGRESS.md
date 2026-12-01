@@ -7,14 +7,19 @@
 - [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests (`ae5fc0d`)
 - [x] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests (`e0fa4c1`)
 - [x] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests (`ccba941`)
-- [x] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
-- [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
+- [x] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI (`bf07a6e`; first CI run green)
+- [x] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
 Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
-Phase 6 implemented: 79 unit + 73 integration tests pass (3/3 runs), Debug and Release builds clean, format clean.
-Full stack verified with `docker compose up --build` (API + consumer + SQL Server + RabbitMQ, and the observability
-profile). The CI workflow has not run yet: it runs on the first push. Awaiting user review before committing phase 6.
+All planned phases are implemented. Phase 7 (docs only) awaits user review before committing.
+- README: what/why, quick start (one command), example requests (verified against a fresh compose stack),
+  architecture + 3 sequence diagrams (Mermaid), API and error tables, design decisions incl. hand-written vs
+  MassTransit EF outbox, testing, observability, trade-offs, next steps, layout.
+- ADRs 0001-0005 in `docs/adr/` (money, optimistic concurrency, idempotency, outbox, structure/Minimal APIs).
+- `src/Ledger.Api/Ledger.Api.http`: full sample flow for IDE HTTP clients.
+- Mermaid diagrams checked for syntax pitfalls but only rendered on GitHub after the push; check them there.
+- Open question for the user: add a LICENSE (e.g. MIT)? Without one, the public code is "all rights reserved".
 
 ## Observability, containers & CI summary (phase 6)
 - `Ledger.ServiceDefaults` (shared by API and consumer): Serilog to stdout (readable in Development, compact JSON

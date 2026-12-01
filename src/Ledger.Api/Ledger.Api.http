@@ -1,4 +1,117 @@
+# Sample requests (VS Code REST Client, Rider, Visual Studio).
+# Start the API first: `docker compose up --build -d` or `dotnet run --project src/Ledger.Api --launch-profile http`.
+# Run the requests top to bottom; later requests reuse ids from earlier responses.
+# Amounts are integers in minor units (12500 EUR = 125.00 EUR).
+
 @baseUrl = http://localhost:5080
 
-### OpenAPI document (Development only)
+### Open an equity account (the owner's capital)
+# @name equity
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+
+{ "code": "EQUITY-{{$randomInt 1000 9999}}", "name": "Owner equity", "type": "Equity", "currency": "EUR" }
+
+### Open a customer wallet (an asset account that must not go negative)
+# @name wallet
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+
+{ "code": "WALLET-{{$randomInt 1000 9999}}", "name": "Alice wallet", "type": "Asset", "currency": "EUR" }
+
+### Open a second wallet
+# @name wallet2
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+
+{ "code": "WALLET-{{$randomInt 1000 9999}}", "name": "Bob wallet", "type": "Asset", "currency": "EUR" }
+
+### Fund Alice: debit her wallet, credit equity. Send it twice: the second response is a replay.
+# @name funding
+POST {{baseUrl}}/transfers
+Content-Type: application/json
+Idempotency-Key: funding-alice-0001
+
+{
+  "fromAccountId": "{{equity.response.body.$.id}}",
+  "toAccountId": "{{wallet.response.body.$.id}}",
+  "amount": 12500,
+  "currency": "EUR",
+  "description": "Initial funding"
+}
+
+### Same key, different amount: 422 idempotency_key_reused
+POST {{baseUrl}}/transfers
+Content-Type: application/json
+Idempotency-Key: funding-alice-0001
+
+{
+  "fromAccountId": "{{equity.response.body.$.id}}",
+  "toAccountId": "{{wallet.response.body.$.id}}",
+  "amount": 99999,
+  "currency": "EUR"
+}
+
+### Alice pays Bob 30.00
+# @name payment
+POST {{baseUrl}}/transfers
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "fromAccountId": "{{wallet.response.body.$.id}}",
+  "toAccountId": "{{wallet2.response.body.$.id}}",
+  "amount": 3000,
+  "currency": "EUR"
+}
+
+### Overdraft attempt: 422 insufficient_funds, nothing written
+POST {{baseUrl}}/transfers
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "fromAccountId": "{{wallet.response.body.$.id}}",
+  "toAccountId": "{{wallet2.response.body.$.id}}",
+  "amount": 1000000,
+  "currency": "EUR"
+}
+
+### A multi-line entry: must balance (debits == credits)
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "description": "Split payment",
+  "currency": "EUR",
+  "lines": [
+    { "accountId": "{{wallet2.response.body.$.id}}", "direction": "Debit", "amount": 500 },
+    { "accountId": "{{wallet.response.body.$.id}}", "direction": "Credit", "amount": 500 }
+  ]
+}
+
+### Reverse the payment (entries are immutable; corrections are new entries)
+POST {{baseUrl}}/transactions/{{payment.response.body.$.id}}/reverse
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{ "description": "Payment refunded" }
+
+### Get the payment
+GET {{baseUrl}}/transactions/{{payment.response.body.$.id}}
+
+### Alice's balance
+GET {{baseUrl}}/accounts/{{wallet.response.body.$.id}}/balance
+
+### Alice's statement, newest first (pass nextCursor as ?cursor= for the next page)
+GET {{baseUrl}}/accounts/{{wallet.response.body.$.id}}/entries?limit=2
+
+### Reconciliation: cached balances vs postings, debits vs credits
+GET {{baseUrl}}/reconciliation
+
+### Health
+GET {{baseUrl}}/health/ready
+
+### OpenAPI document (the Scalar UI is at /scalar)
 GET {{baseUrl}}/openapi/v1.json
