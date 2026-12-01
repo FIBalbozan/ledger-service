@@ -16,7 +16,7 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201182128_AddIdempotencyRecords";
+    public override string LastMigrationId => "20261201190158_AddOutboxMessages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -67,6 +67,56 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("JournalEntryId");
 
                 b.ToTable("IdempotencyRecords");
+            });
+
+        modelBuilder.Entity("Ledger.Api.Features.Outbox.OutboxMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("int");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("LockedBy")
+                    .HasMaxLength(200)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(200)");
+
+                b.Property<DateTimeOffset?>("LockedUntil")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("NextAttemptAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset?>("ProcessedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(100)");
+
+                b.HasKey("Id");
+
+                var index = b.HasIndex("OccurredAt")
+                    .HasDatabaseName("IX_OutboxMessages_Pending")
+                    .HasFilter("[ProcessedAt] IS NULL");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "NextAttemptAt", "LockedUntil", "Attempts" });
+
+                b.ToTable("OutboxMessages");
             });
 
         modelBuilder.Entity("Ledger.Domain.Account", b =>

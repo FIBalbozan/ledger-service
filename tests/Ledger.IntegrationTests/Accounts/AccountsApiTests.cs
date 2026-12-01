@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.IntegrationTests.Accounts;
 
-public class AccountsApiTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class AccountsApiTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     private static object NewAccount(string code = "ASSET-CASH-EUR", string currency = "EUR", string type = "Asset") =>
         new { code, name = "Cash", type, currency, allowNegativeBalance = false };

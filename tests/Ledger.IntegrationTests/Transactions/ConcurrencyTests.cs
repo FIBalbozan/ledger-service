@@ -9,7 +9,7 @@ namespace Ledger.IntegrationTests.Transactions;
 /// Many requests hitting the same account at the same moment, against a real SQL Server.
 /// Each test releases all requests together through a gate so that they genuinely overlap.
 /// </summary>
-public class ConcurrencyTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class ConcurrencyTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     private const int Requests = 50;
 
@@ -125,7 +125,7 @@ public class ConcurrencyTests(SqlServerFixture sqlServer) : IntegrationTest(sqlS
 /// The same contention with the default retry budget: some requests may give up with 409, but whatever
 /// happens the ledger stays consistent and the account is never overdrawn.
 /// </summary>
-public class ConcurrencyWithSmallRetryBudgetTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class ConcurrencyWithSmallRetryBudgetTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     protected override IReadOnlyDictionary<string, string> Settings { get; } = new Dictionary<string, string>
     {

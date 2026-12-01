@@ -63,6 +63,10 @@ The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test
   Test helpers in `LedgerApi` send a fresh key unless a test passes one.
 - Errors: domain rule → `DomainException` (422); other expected failures → `ApiException` (404/409/400/422);
   both mapped in `ErrorHandling/ApiExceptionHandler`.
+- Every committed entry also writes an `OutboxMessages` row in the same `SaveChanges`; `OutboxDispatcher` publishes
+  via MassTransit (8.x only — v9 is commercial). Integration tests turn the background loop off by default and call
+  `OutboxDispatcher.DispatchBatchAsync` directly; `BrokerProbe` and `SampleConsumerHost` observe the real broker.
+- Test hosts must use `services.UseSharedLoggerFactory()` (MassTransit's static LogContext; see `TestLogging`).
 - Concurrency tests release requests through a `TaskCompletionSource` gate; give them a large `Posting:MaxAttempts`
   when the assertion needs deterministic outcomes.
 - Commits: Conventional Commits (`feat:`, `test:`, `chore:`, `docs:` ...).

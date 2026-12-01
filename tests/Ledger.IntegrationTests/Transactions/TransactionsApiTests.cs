@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.IntegrationTests.Transactions;
 
-public class TransactionsApiTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class TransactionsApiTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     [Fact]
     public async Task A_multi_line_entry_is_posted_and_updates_every_balance()

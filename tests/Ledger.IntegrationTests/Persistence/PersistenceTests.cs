@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Ledger.IntegrationTests.Persistence;
 
 /// <summary>Checks that the EF Core mapping round-trips the domain model and enforces the database-level rules.</summary>
-public class PersistenceTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class PersistenceTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
 

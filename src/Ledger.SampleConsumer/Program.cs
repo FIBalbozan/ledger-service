@@ -1,6 +1,14 @@
-var builder = Host.CreateApplicationBuilder(args);
+using Ledger.SampleConsumer;
 
-// The TransactionPosted consumer (with message-id deduplication) is added in phase 5.
+// A minimal downstream service that consumes TransactionPosted events from the ledger.
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddSampleConsumer(builder.Configuration);
 
 var host = builder.Build();
-host.Run();
+
+if (builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+{
+    await host.Services.MigrateConsumerDatabaseAsync();
+}
+
+await host.RunAsync();

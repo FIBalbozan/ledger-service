@@ -10,7 +10,7 @@ namespace Ledger.IntegrationTests.Infrastructure;
 /// on startup) and an in-memory API host. Fresh databases make tests independent and parallel-safe,
 /// at the cost of roughly a second of setup per test.
 /// </summary>
-public abstract class IntegrationTest(SqlServerFixture sqlServer) : IAsyncLifetime
+public abstract class IntegrationTest(TestInfrastructure infrastructure) : IAsyncLifetime
 {
     protected static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -31,10 +31,12 @@ public abstract class IntegrationTest(SqlServerFixture sqlServer) : IAsyncLifeti
     /// <summary>Typed helpers for calling the API.</summary>
     protected LedgerApi Api { get; private set; } = null!;
 
+    protected TestInfrastructure Infrastructure { get; } = infrastructure;
+
     public virtual ValueTask InitializeAsync()
     {
-        ConnectionString = sqlServer.ConnectionStringFor($"ledger_test_{Guid.NewGuid():N}");
-        _factory = new LedgerApiFactory(ConnectionString, Settings);
+        ConnectionString = Infrastructure.SqlConnectionStringFor($"ledger_test_{Guid.NewGuid():N}");
+        _factory = new LedgerApiFactory(ConnectionString, Infrastructure.RabbitMqConnectionString, Settings);
         Client = _factory.CreateClient(); // starts the host, which applies the migrations
         Api = new LedgerApi(Client);
         return ValueTask.CompletedTask;

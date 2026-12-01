@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.IntegrationTests.Accounts;
 
-public class StatementAndReconciliationTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class StatementAndReconciliationTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     [Fact]
     public async Task A_statement_pages_through_postings_newest_first_without_gaps_or_duplicates()

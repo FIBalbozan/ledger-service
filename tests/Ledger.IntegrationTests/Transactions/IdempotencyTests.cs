@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.IntegrationTests.Transactions;
 
-public class IdempotencyTests(SqlServerFixture sqlServer) : IntegrationTest(sqlServer)
+public class IdempotencyTests(TestInfrastructure infrastructure) : IntegrationTest(infrastructure)
 {
     [Fact]
     public async Task Repeating_a_request_with_the_same_key_replays_the_original_response()

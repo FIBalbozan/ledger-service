@@ -5,15 +5,32 @@
 - [x] **Phase 1** — Domain model (Account, JournalEntry, JournalLine, Currency) + unit tests (`f74c403`)
 - [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture (`35f2eaa`)
 - [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests (`ae5fc0d`)
-- [x] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests
-- [ ] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
+- [x] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests (`e0fa4c1`)
+- [x] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
 - [ ] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
 - [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
 Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
-Phase 4 implemented: 79 unit + 62 integration tests pass; idempotency + concurrency classes green 10/10 runs;
-format clean. Awaiting user review before committing phase 4.
+Phase 5 implemented: 79 unit + 69 integration tests pass (SQL Server + RabbitMQ containers); full suite green
+8/8 consecutive runs; format clean. Awaiting user review before committing phase 5.
+
+## Outbox & messaging summary (phase 5)
+- `Ledger.Contracts.TransactionPosted` (primitives only). `OutboxMessages` row written in the same `SaveChanges` as
+  the entry (and not for rejected or replayed requests). Logical type names (`OutboxMessageTypes`), own JSON options.
+- `OutboxDispatcher.DispatchBatchAsync`: one auto-committed `UPDATE TOP(n) ... WITH (UPDLOCK, READPAST, ROWLOCK)
+  ... OUTPUT inserted.*` claims a batch and sets a lease (`LockedBy`, `LockedUntil` from the DB clock, `Attempts+1`);
+  publish via MassTransit with `MessageId = outbox id` (publisher confirms); then `ProcessedAt`. Failure → `LastError`,
+  lease released, exponential `NextAttemptAt`; parked after `Outbox:MaxAttempts`. No DB transaction held during I/O.
+- `OutboxDispatcherService`: polling loop (default 1 s when idle), enabled per instance (`Outbox:DispatcherEnabled`).
+- `Ledger.SampleConsumer`: own DB; inbox `ProcessedMessages(MessageId PK)` inserted first in the transaction that
+  updates `AccountActivity`; duplicate key → acknowledge and skip. `UseMessageRetry` for transient races.
+- Tests: one outbox row per entry (none for rejection/replay); exactly-once publish when the dispatcher runs twice;
+  4 concurrent dispatchers → no duplicates; crashed dispatcher's lease expires → published; publish-then-crash →
+  delivered twice, applied once by the consumer; failing message → error, backoff, parked; end-to-end API →
+  background dispatcher → RabbitMQ → consumer DB.
+- Test-only fix: all test hosts share one never-disposed `ILoggerFactory` (`TestLogging`), because MassTransit's
+  static `LogContext` could otherwise log into another, already disposed test host.
 
 ## Idempotency summary (phase 4)
 - Required `Idempotency-Key` header (1-255 visible ASCII) on `POST /transactions`, `POST /transfers`,
@@ -107,5 +124,11 @@ format clean. Awaiting user review before committing phase 4.
 | Key reuse with different payload | 422 | IETF Idempotency-Key draft: 422 for reuse, 409 for "still processing" (impossible here). |
 | Which outcomes are stored | Only 2xx | Business rejections may succeed later (e.g. after funding); storing them would block a valid retry. |
 
+| Outbox locking | Lease (LockedBy/LockedUntil) claimed with UPDLOCK+READPAST | Short claim statement, no lock held during broker I/O, crash recovery by lease expiry. |
+| Outbox trigger | Polling | Simple and loss-proof; latency ≤ polling interval. |
+| Outbox vs MassTransit EF outbox | Hand-written | Show the mechanism explicitly; comparison goes in the README (phase 7). |
+| Consumer dedup | Inbox table, insert-first in the same transaction | Concurrent redeliveries collide on the PK instead of racing a SELECT. |
+
 ## Open decisions
-- Idempotency record retention: no purge job yet (index on `CreatedAt` is ready). Candidate: phase 6 background job, e.g. 24h-7d.
+- Retention: no purge job yet for `IdempotencyRecords` and processed `OutboxMessages` (indexes ready). Candidate: phase 6.
+- Dead (parked) outbox messages have no admin endpoint yet; visible in the table only.

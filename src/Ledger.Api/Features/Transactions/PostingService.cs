@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ledger.Api.ErrorHandling;
 using Ledger.Api.Features.Idempotency;
+using Ledger.Api.Features.Outbox;
 using Ledger.Api.Persistence;
 using Ledger.Api.Persistence.Configurations;
 using Ledger.Domain;
@@ -129,6 +130,9 @@ internal sealed partial class PostingService(
 
                 var entry = await unitOfWork(cancellationToken);
                 var response = StoreResponse(entry, idempotency);
+                AddOutboxMessage(entry);
+
+                // Entry, lines, balances, idempotency record and outbox message: one SaveChanges, one transaction.
                 await db.SaveChangesAsync(cancellationToken);
                 return response;
             }
@@ -187,6 +191,12 @@ internal sealed partial class PostingService(
         db.IdempotencyRecords.Add(new IdempotencyRecord(
             idempotency.Key, idempotency.Fingerprint, StatusCodes.Status201Created, body, location, entry.Id, clock.GetUtcNow()));
         return new IdempotentResponse(StatusCodes.Status201Created, body, location, Replayed: false);
+    }
+
+    private void AddOutboxMessage(JournalEntry entry)
+    {
+        var payload = JsonSerializer.Serialize(OutboxMessageTypes.ToContract(entry), OutboxJson.Options);
+        db.OutboxMessages.Add(new OutboxMessage(Guid.CreateVersion7(), OutboxMessageTypes.TransactionPosted, payload, entry.PostedAt));
     }
 
     private static ApiException AlreadyReversed() => ApiException.Conflict(
