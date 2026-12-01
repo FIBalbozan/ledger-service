@@ -28,6 +28,13 @@ docker compose down                         # add -v to also drop the ledger vol
 ```
 Integration tests use Testcontainers and need Docker Desktop running.
 
+```powershell
+dotnet tool restore                                   # local dotnet-ef (dotnet-tools.json)
+dotnet ef migrations add <Name> --project src/Ledger.Api --output-dir Persistence/Migrations -- --environment Development
+dotnet run --project src/Ledger.Api --launch-profile http   # http://localhost:5080, Scalar UI at /scalar (Development)
+```
+The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test fails if a model change has no migration.
+
 ## Solution layout
 - `src/Ledger.Domain` — pure C#, **no package references** (enforced by `ArchitectureTests`). Entities and invariants.
 - `src/Ledger.Contracts` — message contracts shared by publisher and consumers.
@@ -46,4 +53,7 @@ Integration tests use Testcontainers and need Docker Desktop running.
 - Domain objects are created only through factories that enforce invariants; journal entries are immutable.
 - Inject `TimeProvider` instead of using `DateTime.UtcNow`; ids are `Guid.CreateVersion7()`.
 - Tests: xUnit v3 + Shouldly. Test names describe behaviour (`Underscores_are_fine_in_tests`).
+  Integration tests derive from `IntegrationTest` (fresh database per test on a shared SQL Server container).
+- Errors: domain rule → 422 via `DomainExceptionHandler`; API-level problems via `ApiProblems` with an `errorCode`.
+- Uniqueness races are handled by catching unique-index violations (`SqlServerErrors.IsUniqueViolation`), never check-then-insert.
 - Commits: Conventional Commits (`feat:`, `test:`, `chore:`, `docs:` ...).

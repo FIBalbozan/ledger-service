@@ -72,3 +72,7 @@ dotnet_diagnostic.IDE0005.severity = warning  # Unnecessary usings
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none   # Underscores in test method names are fine
 dotnet_diagnostic.CA2007.severity = none
+
+[src/Ledger.Api/Persistence/Migrations/**.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none

@@ -10,6 +10,5 @@
     <!-- Required for IDE0005 (unnecessary usings) to be reported at build time. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 </Project>

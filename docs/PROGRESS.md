@@ -2,8 +2,8 @@
 
 ## Phase checklist
 - [x] **Phase 0** — Solution skeleton, repo config, docker-compose (SQL Server + RabbitMQ), CLAUDE.md, PROGRESS.md (`9429c73`)
-- [x] **Phase 1** — Domain model (Account, JournalEntry, JournalLine, Currency) + unit tests
-- [ ] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture
+- [x] **Phase 1** — Domain model (Account, JournalEntry, JournalLine, Currency) + unit tests (`f74c403`)
+- [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture
 - [ ] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests
 - [ ] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests
 - [ ] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
@@ -11,8 +11,25 @@
 - [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
-Phase 1 implemented: 79 domain unit tests + 1 integration placeholder pass, `dotnet format --verify-no-changes` clean.
-Awaiting user review before committing phase 1.
+Phase 2 implemented: 79 unit + 22 integration tests pass (real SQL Server via Testcontainers), format clean.
+Manual smoke test against compose SQL Server OK (create account, balance, duplicate 409, Scalar UI at `/scalar`).
+Awaiting user review before committing phase 2.
+
+## Persistence & API summary (phase 2)
+- `LedgerDbContext` maps the domain directly (no separate persistence models). Get-only properties are mapped
+  explicitly; EF uses constructor binding; `JournalEntry` has a private materialization constructor and lines
+  are loaded into the `_lines` field.
+- Column choices: `bigint` amounts, `char(3)` currency (value converter), enums as `varchar` strings,
+  `rowversion` shadow property `RowVersion` on `Accounts`, check constraint `Amount > 0`.
+- Indexes: unique `Accounts.Code`; filtered unique `JournalEntries.ReversalOfEntryId` (reverse at most once);
+  `JournalLines(AccountId, EntryId) INCLUDE (Direction, Amount)` for statements/reconciliation;
+  unique `JournalLines(EntryId, AccountId)`.
+- Migrations: `src/Ledger.Api/Persistence/Migrations`; applied on startup only when `Database:ApplyMigrationsOnStartup`.
+- Errors: `DomainException` → 422 (`DomainExceptionHandler`); malformed JSON / missing / unknown fields → 400;
+  not found → 404; duplicate code → 409 (caught unique violation, no pre-check). All with `errorCode` + `traceId`.
+- JSON is strict: `RespectNullableAnnotations`, `RespectRequiredConstructorParameters`, `UnmappedMemberHandling.Disallow`,
+  enums as strings only.
+- Tests: one SQL Server container per test assembly (xUnit v3 assembly fixture), a fresh database per test.
 
 ## Domain model summary (phase 1)
 - `Currency`: ISO 4217 code + minor units from a small supported table (incl. JPY=0, KWD=3). Invalid codes cannot be constructed.
@@ -39,8 +56,11 @@ Awaiting user review before committing phase 1.
 | Local ports | SQL 14333, AMQP 5673, RabbitMQ UI 15673, API 5080 | Avoid clashes with other local projects. |
 | Field naming | `_camel` instance, `s_camel` mutable static, PascalCase `static readonly` | dotnet/runtime conventions, enforced via `.editorconfig`. |
 | Idempotency key location | Separate `IdempotencyRecords` table, not a column on `JournalEntry` | Keeps the domain entry free of transport concerns; the record also stores the response for replay (phase 4). |
-| Row version | EF Core shadow property on `Account` (planned) | Concurrency token is a persistence concern; keeps the domain pure. Revisit in phase 2. |
+| Row version | EF Core shadow property `RowVersion` on `Account` | Concurrency token is a persistence concern; keeps the domain pure. |
+| SQL Server image | `2022-latest` in compose and Testcontainers | Same engine locally and in tests. |
+| Globalization | `InvariantGlobalization` removed | `Microsoft.Data.SqlClient` does not support invariant mode. Phase 6 Docker image must include ICU (e.g. chiseled `-extra`). |
+| Duplicate detection | Catch unique-index violation, no pre-check | Check-then-insert races; the index is the single source of truth. |
+| Domain error status | 422 | 400 = syntactically invalid request; 422 = well-formed but breaks a business rule (RFC 9110). |
 
 ## Open decisions
-- Revisit SQL Server 2022 vs 2025 image when writing the Testcontainers fixture (phase 2).
-- EF Core mapping of domain types (private constructors / backing field `_lines`, `Currency` value converter) — phase 2.
+- None blocking.

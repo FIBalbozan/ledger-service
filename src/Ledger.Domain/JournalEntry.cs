@@ -18,13 +18,19 @@ public sealed class JournalEntry
     private readonly List<JournalLine> _lines;
 
     private JournalEntry(Guid id, string description, Currency currency, DateTimeOffset postedAt, Guid? reversalOfEntryId, IEnumerable<PostingLine> lines)
+        : this(id, description, currency, postedAt, reversalOfEntryId) =>
+        _lines.AddRange(lines.Select((line, index) => new JournalLine(id, index + 1, line.AccountId, line.Direction, line.Amount)));
+
+    // Used by persistence when materializing a stored entry; the lines are loaded into _lines afterwards.
+    // Stored entries were validated when they were created, so no invariant checks run here.
+    private JournalEntry(Guid id, string description, Currency currency, DateTimeOffset postedAt, Guid? reversalOfEntryId)
     {
         Id = id;
         Description = description;
         Currency = currency;
         PostedAt = postedAt;
         ReversalOfEntryId = reversalOfEntryId;
-        _lines = lines.Select((line, index) => new JournalLine(id, index + 1, line.AccountId, line.Direction, line.Amount)).ToList();
+        _lines = [];
     }
 
     public Guid Id { get; }
