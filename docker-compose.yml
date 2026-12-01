@@ -1,0 +1,45 @@
+# Local infrastructure for the ledger service.
+# Run with:  docker compose up -d   (project name is fixed to "ledger" below)
+# Host ports deliberately avoid the defaults (1433/5672/15672) so they do not clash with other local projects.
+name: ledger
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      # Development-only default; override via .env (see .env.example).
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Ledger_Dev_Passw0rd!}
+    ports:
+      - "${SQL_HOST_PORT:-14333}:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      # The built-in "guest" user only accepts loopback connections, so define our own dev user.
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ledger}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ledger}
+    ports:
+      - "${AMQP_HOST_PORT:-5673}:5672"
+      - "${RABBITMQ_UI_HOST_PORT:-15673}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  sqlserver-data:
+  rabbitmq-data:

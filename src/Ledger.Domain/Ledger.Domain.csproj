@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Intentionally no package or framework references: the domain stays pure C#. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ledger.Domain.Tests" />
+  </ItemGroup>
+
+</Project>

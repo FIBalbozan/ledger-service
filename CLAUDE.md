@@ -1,0 +1,49 @@
+# CLAUDE.md — Ledger Service
+
+Portfolio project: a production-quality **double-entry ledger service** in C#/.NET 11.
+Code quality, tests and documentation matter more than feature count; every design decision must be explainable.
+Current status, phase checklist and open decisions live in `docs/PROGRESS.md` — read it first when resuming.
+
+## Working agreement
+- Talk to the user in **Turkish**. All code, comments, commit messages, README and docs in **English**.
+- Work phase by phase (see `docs/PROGRESS.md`). At the end of each phase: build, run all tests, explain the design
+  decisions and trade-offs, propose a Conventional Commit message, then **stop and wait for review** before committing.
+- Keep `docs/PROGRESS.md` (and this file, if conventions change) updated at the end of every phase.
+
+## Hard limits
+- Create/edit/delete files **only inside `D:\ledger-service`**. Never touch other folders on D:\ or elsewhere.
+- The git repository lives in `D:\ledger-service` only.
+- Docker: only touch resources of the compose project **`ledger`** and Testcontainers' own throwaway containers.
+  Never run `docker system prune` or remove anything else. If Docker Desktop is not running, tell the user — no workarounds.
+- No global tools or system setting changes without asking. Project-local NuGet packages and a `dotnet tool` manifest are fine.
+- Never push, create a GitHub repo, or run state-changing `gh` commands unless the user asks.
+
+## Build & test
+```powershell
+dotnet build Ledger.slnx
+dotnet test --solution Ledger.slnx          # Microsoft Testing Platform (see global.json)
+dotnet test --project tests/Ledger.Domain.Tests   # unit tests only, no Docker needed
+docker compose up -d                        # SQL Server (localhost:14333) + RabbitMQ (localhost:5673, UI 15673)
+docker compose down                         # add -v to also drop the ledger volumes
+```
+Integration tests use Testcontainers and need Docker Desktop running.
+
+## Solution layout
+- `src/Ledger.Domain` — pure C#, **no package references** (enforced by `ArchitectureTests`). Entities and invariants.
+- `src/Ledger.Contracts` — message contracts shared by publisher and consumers.
+- `src/Ledger.Api` — Minimal API endpoints, application services, EF Core persistence, outbox dispatcher.
+  Organised by feature folders (`Features/Accounts`, `Features/Transactions`, ...), not by technical layer.
+- `src/Ledger.SampleConsumer` — worker that consumes `TransactionPosted` and deduplicates by message id.
+- `tests/Ledger.Domain.Tests` — unit tests. `tests/Ledger.IntegrationTests` — Testcontainers (SQL Server + RabbitMQ).
+
+## Conventions
+- .NET 11 (`net11.0`), SDK pinned in `global.json`. Central package versions in `Directory.Packages.props`
+  (never put `Version=` on a `PackageReference`). Shared MSBuild settings in `Directory.Build.props`:
+  nullable on, warnings as errors, latest-recommended analyzers, code style enforced in build.
+- Minimal APIs with `MapGroup` + `TypedResults`. Errors as RFC 9457 ProblemDetails.
+- No MediatR, no generic repository: endpoint → application service → `DbContext`.
+- Money: `long` minor units + ISO 4217 currency; never `float`/`double`, no `decimal` in the ledger core.
+- Domain objects are created only through factories that enforce invariants; journal entries are immutable.
+- Inject `TimeProvider` instead of using `DateTime.UtcNow`; ids are `Guid.CreateVersion7()`.
+- Tests: xUnit v3 + Shouldly. Test names describe behaviour (`Underscores_are_fine_in_tests`).
+- Commits: Conventional Commits (`feat:`, `test:`, `chore:`, `docs:` ...).
