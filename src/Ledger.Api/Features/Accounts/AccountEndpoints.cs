@@ -26,7 +26,23 @@ internal static class AccountEndpoints
             .WithName(nameof(GetBalance))
             .WithSummary("Get the cached balance of an account");
 
+        group.MapGet("/{id:guid}/entries", GetStatement)
+            .WithName(nameof(GetStatement))
+            .WithSummary("List the account's postings, newest first (cursor-paged)")
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
         return app;
+    }
+
+    private static async Task<Results<Ok<AccountStatementResponse>, ProblemHttpResult>> GetStatement(
+        Guid id,
+        int? limit,
+        string? cursor,
+        LedgerDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var statement = await AccountStatement.ReadAsync(db, id, limit, cursor, cancellationToken);
+        return statement is null ? AccountNotFound(id) : TypedResults.Ok(statement);
     }
 
     private static async Task<Results<Created<AccountResponse>, ProblemHttpResult>> CreateAccount(

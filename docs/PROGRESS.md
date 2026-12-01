@@ -3,17 +3,36 @@
 ## Phase checklist
 - [x] **Phase 0** — Solution skeleton, repo config, docker-compose (SQL Server + RabbitMQ), CLAUDE.md, PROGRESS.md (`9429c73`)
 - [x] **Phase 1** — Domain model (Account, JournalEntry, JournalLine, Currency) + unit tests (`f74c403`)
-- [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture
-- [ ] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests
+- [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture (`35f2eaa`)
+- [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests
 - [ ] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests
 - [ ] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
 - [ ] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
 - [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
-Phase 2 implemented: 79 unit + 22 integration tests pass (real SQL Server via Testcontainers), format clean.
-Manual smoke test against compose SQL Server OK (create account, balance, duplicate 409, Scalar UI at `/scalar`).
-Awaiting user review before committing phase 2.
+Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
+Phase 3 implemented: 79 unit + 51 integration tests pass (full suite stable over repeated runs; concurrency
+classes 10/10 runs), format clean. Awaiting user review before committing phase 3.
+
+## Transactions, balances & concurrency summary (phase 3)
+- Endpoints: `POST /transactions`, `GET /transactions/{id}`, `POST /transactions/{id}/reverse`, `POST /transfers`,
+  `GET /accounts/{id}/entries?limit=&cursor=`, `GET /reconciliation`.
+- `PostingService`: load accounts → domain `ApplyTo` → add entry → one `SaveChanges` (entry, lines and balances in one
+  DB transaction). On `DbUpdateConcurrencyException` (stale `rowversion`) or deadlock (1205): clear the change tracker
+  and redo the whole unit of work; bounded by `Posting:MaxAttempts` (default 5), exponential backoff with full jitter.
+  Exhausted → 409 `concurrency_conflict` + `Retry-After`.
+- Reversal: filtered unique index guarantees "at most once" (race → 409 `transaction_already_reversed`). An extra
+  existence check, run *after* loading the accounts, gives the correct 409 on retries instead of `insufficient_funds`.
+- Statement: keyset pagination on a DB-assigned `Sequence` identity column of `JournalLines` (shadow property), index
+  `(AccountId, Sequence DESC) INCLUDE (EntryId, Direction, Amount)`; opaque base64url cursor.
+- Reconciliation: per-account cached vs computed balance + per-currency trial balance, read in one SNAPSHOT
+  transaction (`ALLOW_SNAPSHOT_ISOLATION ON` set by migration).
+- Error handling unified in `ApiExceptionHandler`: `DomainException` → 422, `ApiException` → its status,
+  escaped `DbUpdateConcurrencyException` → 409.
+- Concurrency tests: 50 parallel transfers from one account (exactly 10 of 100 succeed out of 1,000, 40 get 422);
+  50 parallel with enough funds (no lost update); opposite-direction transfers (deadlock-prone); 20 parallel reversals
+  (exactly one wins); small retry budget (409s leave no trace). Each checks reconciliation and entry counts.
 
 ## Persistence & API summary (phase 2)
 - `LedgerDbContext` maps the domain directly (no separate persistence models). Get-only properties are mapped
@@ -61,6 +80,11 @@ Awaiting user review before committing phase 2.
 | Globalization | `InvariantGlobalization` removed | `Microsoft.Data.SqlClient` does not support invariant mode. Phase 6 Docker image must include ICU (e.g. chiseled `-extra`). |
 | Duplicate detection | Catch unique-index violation, no pre-check | Check-then-insert races; the index is the single source of truth. |
 | Domain error status | 422 | 400 = syntactically invalid request; 422 = well-formed but breaks a business rule (RFC 9110). |
+| Unknown account in an entry | 422 `unknown_account` | The request body references it; 404 is for the resource in the URL. |
+| Statement paging | Keyset on `JournalLines.Sequence` | Constant cost per page, no gaps/duplicates as new postings arrive; Guid order in SQL Server is not time order. |
+| Reconciliation isolation | SNAPSHOT | Consistent point-in-time read without blocking postings. |
+| Transfer currency | Required in the request | The client states the currency it intends; a mismatch is rejected rather than inferred. |
+| GitHub | Public repo `FIBalbozan/ledger-service`; push after each approved commit | User asked to follow progress on GitHub (2026-12-01). |
 
 ## Open decisions
 - None blocking.

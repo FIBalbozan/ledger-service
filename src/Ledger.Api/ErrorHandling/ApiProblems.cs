@@ -29,4 +29,9 @@ internal static class ApiErrors
 {
     public const string AccountNotFound = "account_not_found";
     public const string DuplicateAccountCode = "duplicate_account_code";
+    public const string UnknownAccount = "unknown_account";
+    public const string TransactionNotFound = "transaction_not_found";
+    public const string TransactionAlreadyReversed = "transaction_already_reversed";
+    public const string InvalidCursor = "invalid_cursor";
+    public const string InvalidPageSize = "invalid_page_size";
 }

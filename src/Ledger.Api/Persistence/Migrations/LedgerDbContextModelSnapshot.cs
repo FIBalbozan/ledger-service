@@ -16,7 +16,7 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201175440_InitialCreate";
+    public override string LastMigrationId => "20261201180400_AddLineSequenceAndSnapshotIsolation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -132,11 +132,20 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
                     .IsUnicode(false)
                     .HasColumnType("varchar(8)");
 
+                var sequence = b.Property<long>("Sequence")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(sequence);
+
                 b.HasKey("EntryId", "LineNumber");
 
-                var index = b.HasIndex("AccountId", "EntryId");
+                b.HasAlternateKey("Sequence");
 
-                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "Direction", "Amount" });
+                var index = b.HasIndex("AccountId", "Sequence")
+                    .IsDescending(false, true);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "EntryId", "Direction", "Amount" });
 
                 b.HasIndex("EntryId", "AccountId")
                     .IsUnique();

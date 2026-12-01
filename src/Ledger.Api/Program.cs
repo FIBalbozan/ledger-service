@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Ledger.Api.ErrorHandling;
 using Ledger.Api.Features.Accounts;
+using Ledger.Api.Features.Reconciliation;
+using Ledger.Api.Features.Transactions;
 using Ledger.Api.Persistence;
 using Scalar.AspNetCore;
 
@@ -9,9 +11,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddLedgerPersistence();
 
+builder.Services.AddOptions<PostingOptions>()
+    .BindConfiguration(PostingOptions.SectionName)
+    .Validate(o => o.MaxAttempts >= 1, "Posting:MaxAttempts must be at least 1.")
+    .ValidateOnStart();
+builder.Services.AddScoped<PostingService>();
+builder.Services.AddScoped<ReconciliationService>();
+
 // Errors: every failure is an RFC 9457 ProblemDetails response (with traceId).
 builder.Services.AddProblemDetails();
-builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -38,6 +47,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapAccountEndpoints();
+app.MapTransactionEndpoints();
+app.MapReconciliationEndpoints();
 
 await app.ApplyMigrationsIfEnabledAsync();
 await app.RunAsync();

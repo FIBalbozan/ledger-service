@@ -16,7 +16,9 @@ Current status, phase checklist and open decisions live in `docs/PROGRESS.md` �
 - Docker: only touch resources of the compose project **`ledger`** and Testcontainers' own throwaway containers.
   Never run `docker system prune` or remove anything else. If Docker Desktop is not running, tell the user — no workarounds.
 - No global tools or system setting changes without asking. Project-local NuGet packages and a `dotnet tool` manifest are fine.
-- Never push, create a GitHub repo, or run state-changing `gh` commands unless the user asks.
+- Remote: public repo https://github.com/FIBalbozan/ledger-service (`origin`). The user asked to follow progress there,
+  so after a phase commit the user approved, push `main`. No other state-changing `gh` commands, force pushes or
+  new repos unless the user asks.
 
 ## Build & test
 ```powershell
@@ -56,4 +58,9 @@ The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test
   Integration tests derive from `IntegrationTest` (fresh database per test on a shared SQL Server container).
 - Errors: domain rule → 422 via `DomainExceptionHandler`; API-level problems via `ApiProblems` with an `errorCode`.
 - Uniqueness races are handled by catching unique-index violations (`SqlServerErrors.IsUniqueViolation`), never check-then-insert.
+- Anything that changes balances goes through `PostingService` (retry on stale rowversion/deadlock, one `SaveChanges`).
+- Errors: domain rule → `DomainException` (422); other expected failures → `ApiException` (404/409/400/422);
+  both mapped in `ErrorHandling/ApiExceptionHandler`.
+- Concurrency tests release requests through a `TaskCompletionSource` gate; give them a large `Posting:MaxAttempts`
+  when the assertion needs deterministic outcomes.
 - Commits: Conventional Commits (`feat:`, `test:`, `chore:`, `docs:` ...).

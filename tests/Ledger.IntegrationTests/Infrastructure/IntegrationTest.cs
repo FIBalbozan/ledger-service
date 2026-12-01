@@ -25,11 +25,18 @@ public abstract class IntegrationTest(SqlServerFixture sqlServer) : IAsyncLifeti
 
     protected string ConnectionString { get; private set; } = null!;
 
+    /// <summary>Configuration overrides for the hosted API (e.g. <c>Posting:MaxAttempts</c>).</summary>
+    protected virtual IReadOnlyDictionary<string, string> Settings { get; } = new Dictionary<string, string>();
+
+    /// <summary>Typed helpers for calling the API.</summary>
+    protected LedgerApi Api { get; private set; } = null!;
+
     public virtual ValueTask InitializeAsync()
     {
         ConnectionString = sqlServer.ConnectionStringFor($"ledger_test_{Guid.NewGuid():N}");
-        _factory = new LedgerApiFactory(ConnectionString);
+        _factory = new LedgerApiFactory(ConnectionString, Settings);
         Client = _factory.CreateClient(); // starts the host, which applies the migrations
+        Api = new LedgerApi(Client);
         return ValueTask.CompletedTask;
     }
 

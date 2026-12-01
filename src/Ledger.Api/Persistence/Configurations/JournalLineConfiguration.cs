@@ -6,6 +6,9 @@ namespace Ledger.Api.Persistence.Configurations;
 
 internal sealed class JournalLineConfiguration : IEntityTypeConfiguration<JournalLine>
 {
+    /// <summary>Name of the shadow identity column that orders lines for keyset pagination.</summary>
+    public const string Sequence = "Sequence";
+
     public void Configure(EntityTypeBuilder<JournalLine> builder)
     {
         builder.ToTable("JournalLines", t => t.HasCheckConstraint("CK_JournalLines_Amount_Positive", "[Amount] > 0"));
@@ -22,10 +25,17 @@ internal sealed class JournalLineConfiguration : IEntityTypeConfiguration<Journa
             .HasForeignKey(l => l.AccountId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Account statements read "all lines of account X" and reconciliation sums them per account.
-        // Including Direction and Amount lets both queries be answered from the index alone.
-        builder.HasIndex(l => new { l.AccountId, l.EntryId })
-            .IncludeProperties(l => new { l.Direction, l.Amount });
+        // Insertion order of lines, assigned by the database. It is the keyset for account statements:
+        // unique and monotonic, unlike PostedAt (ties) or Guid ids (SQL Server sorts uniqueidentifier by
+        // its last bytes). A persistence detail, so it is a shadow property, not part of the domain.
+        builder.Property<long>(Sequence).UseIdentityColumn();
+        builder.HasAlternateKey(Sequence);
+
+        // Statements page through "lines of account X, newest first" and reconciliation sums lines per
+        // account. With EntryId, Direction and Amount included, both are served by this index alone.
+        builder.HasIndex(nameof(JournalLine.AccountId), Sequence)
+            .IsDescending(false, true)
+            .IncludeProperties(nameof(JournalLine.EntryId), nameof(JournalLine.Direction), nameof(JournalLine.Amount));
 
         // The domain allows each account once per entry; the database guarantees it too.
         builder.HasIndex(l => new { l.EntryId, l.AccountId }).IsUnique();

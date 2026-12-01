@@ -36,6 +36,14 @@ csharp_prefer_simple_using_statement = true:suggestion
 dotnet_style_prefer_collection_expression = when_types_loosely_match:suggestion
 
 # Naming (dotnet/runtime conventions). More specific rules first.
+# constants (implicitly static): PascalCase
+dotnet_naming_rule.constants_pascal.symbols = constant_fields
+dotnet_naming_rule.constants_pascal.style = pascal_case
+dotnet_naming_rule.constants_pascal.severity = warning
+dotnet_naming_symbols.constant_fields.applicable_kinds = field
+dotnet_naming_symbols.constant_fields.applicable_accessibilities = *
+dotnet_naming_symbols.constant_fields.required_modifiers = const
+
 # static readonly fields: PascalCase
 dotnet_naming_rule.static_readonly_pascal.symbols = static_readonly_fields
 dotnet_naming_rule.static_readonly_pascal.style = pascal_case
