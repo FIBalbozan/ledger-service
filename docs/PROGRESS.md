@@ -11,7 +11,8 @@
 - [x] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
-Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
+Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Phases 0-7 were committed directly to
+`main` (`9429c73` … `269efbf`). From now on all work goes through a branch and a pull request that the user merges.
 All planned phases are implemented. Phase 7 (docs only) awaits user review before committing.
 - README: what/why, quick start (one command), example requests (verified against a fresh compose stack),
   architecture + 3 sequence diagrams (Mermaid), API and error tables, design decisions incl. hand-written vs

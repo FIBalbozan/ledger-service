@@ -18,9 +18,13 @@ Current status, phase checklist and open decisions live in `docs/PROGRESS.md` â€
 - Docker: only touch resources of the compose project **`ledger`** and Testcontainers' own throwaway containers.
   Never run `docker system prune` or remove anything else. If Docker Desktop is not running, tell the user â€” no workarounds.
 - No global tools or system setting changes without asking. Project-local NuGet packages and a `dotnet tool` manifest are fine.
-- Remote: public repo https://github.com/FIBalbozan/ledger-service (`origin`). The user asked to follow progress there,
-  so after a phase commit the user approved, push `main`. No other state-changing `gh` commands, force pushes or
-  new repos unless the user asks.
+- Remote: public repo https://github.com/FIBalbozan/ledger-service (`origin`).
+- **Branch + pull request workflow** (agreed with the user on 2026-12-01; phases 0-7 were committed directly to `main`):
+  - Never commit to `main` directly. Each piece of work gets a branch: `feat/...`, `fix/...`, `docs/...`, `chore/...`.
+  - When the work is done and verified (build, all tests, format), ask the user, then commit (Conventional Commits),
+    push the branch and open a PR to `main` with `gh pr create` (summary, design decisions, how it was tested).
+  - CI runs on the PR. **Never merge a PR yourself**: the user reviews and merges. Delete merged branches only when asked.
+  - No force pushes to `main`, no new repos, no other state-changing `gh` commands unless the user asks.
 
 ## Build & test
 ```powershell
