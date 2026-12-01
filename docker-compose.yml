@@ -1,7 +1,19 @@
-# Local infrastructure for the ledger service.
-# Run with:  docker compose up -d   (project name is fixed to "ledger" below)
-# Host ports deliberately avoid the defaults (1433/5672/15672) so they do not clash with other local projects.
+# The whole ledger system for local use.
+#   docker compose up --build -d                       API on http://localhost:5080 (docs at /scalar)
+#   docker compose up -d sqlserver rabbitmq            only the infrastructure, to run the services from the IDE
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889 docker compose --profile observability up --build -d
+#                                                      plus traces/metrics in the Aspire dashboard on http://localhost:18888
+# The project name is fixed to "ledger". Host ports avoid the defaults (1433/5672/15672/8080) so they do not
+# clash with other local projects. All credentials are development-only defaults; override them via .env.
 name: ledger
+
+x-dotnet-service: &dotnet-service
+  restart: unless-stopped
+  depends_on:
+    sqlserver:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
 
 services:
   sqlserver:
@@ -9,7 +21,6 @@ services:
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
-      # Development-only default; override via .env (see .env.example).
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Ledger_Dev_Passw0rd!}
     ports:
       - "${SQL_HOST_PORT:-14333}:1433"
@@ -39,6 +50,47 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+
+  api:
+    <<: *dotnet-service
+    build:
+      context: .
+      dockerfile: src/Ledger.Api/Dockerfile
+    image: ledger-api:local
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Ledger: Server=sqlserver,1433;Database=Ledger;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Ledger_Dev_Passw0rd!};TrustServerCertificate=True;Encrypt=True
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-ledger}:${RABBITMQ_PASSWORD:-ledger}@rabbitmq:5672
+      # Convenient for a one-command local run; a real deployment runs migrations from its pipeline instead.
+      Database__ApplyMigrationsOnStartup: "true"
+      OpenApi__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    ports:
+      - "${API_HOST_PORT:-5080}:8080"
+    # No container healthcheck: the chiseled image has no shell or curl. Orchestrators probe /health/live and
+    # /health/ready over HTTP instead.
+
+  consumer:
+    <<: *dotnet-service
+    build:
+      context: .
+      dockerfile: src/Ledger.SampleConsumer/Dockerfile
+    image: ledger-sample-consumer:local
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__ConsumerDb: Server=sqlserver,1433;Database=LedgerConsumer;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Ledger_Dev_Passw0rd!};TrustServerCertificate=True;Encrypt=True
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-ledger}:${RABBITMQ_PASSWORD:-ledger}@rabbitmq:5672
+      Database__ApplyMigrationsOnStartup: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+  aspire-dashboard:
+    profiles: [observability]
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
+    environment:
+      # Local development only: no login in front of the dashboard.
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "${DASHBOARD_HOST_PORT:-18888}:18888"
 
 volumes:
   sqlserver-data:

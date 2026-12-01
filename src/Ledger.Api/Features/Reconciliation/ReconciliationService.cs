@@ -33,6 +33,26 @@ internal sealed class ReconciliationService(LedgerDbContext db, TimeProvider clo
 {
     public async Task<ReconciliationReport> RunAsync(CancellationToken cancellationToken)
     {
+        // Open the connection ourselves so it stays the same one for the snapshot transaction and the reset below.
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            return await ReconcileInSnapshotAsync(cancellationToken);
+        }
+        finally
+        {
+            // SQL Server keeps a connection's isolation level when the connection returns to the pool (observed
+            // with SQL Server 2022: the pool's connection reset does not restore it). Without this reset, the next
+            // request that gets this pooled connection would silently run in SNAPSHOT: the outbox claim (READPAST)
+            // would fail and posting conflicts would surface as snapshot update conflicts instead of rowversion
+            // conflicts. Regression test: OutboxTests.Reconciliation_does_not_leak_snapshot_isolation_into_pooled_connections.
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION ISOLATION LEVEL READ COMMITTED;", CancellationToken.None);
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<ReconciliationReport> ReconcileInSnapshotAsync(CancellationToken cancellationToken)
+    {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
 
         var postingsByAccount = await db.JournalLines

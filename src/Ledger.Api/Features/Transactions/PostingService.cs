@@ -2,6 +2,7 @@ using System.Text.Json;
 using Ledger.Api.ErrorHandling;
 using Ledger.Api.Features.Idempotency;
 using Ledger.Api.Features.Outbox;
+using Ledger.Api.Observability;
 using Ledger.Api.Persistence;
 using Ledger.Api.Persistence.Configurations;
 using Ledger.Domain;
@@ -40,6 +41,7 @@ internal sealed partial class PostingService(
     TimeProvider clock,
     IOptions<PostingOptions> options,
     IOptions<JsonOptions> jsonOptions,
+    LedgerMetrics metrics,
     ILogger<PostingService> logger)
 {
     private const int DeadlockVictim = 1205;
@@ -125,6 +127,7 @@ internal sealed partial class PostingService(
             {
                 if (await FindStoredResponseAsync(idempotency, cancellationToken) is { } stored)
                 {
+                    metrics.IdempotentReplay();
                     return stored;
                 }
 
@@ -134,6 +137,7 @@ internal sealed partial class PostingService(
 
                 // Entry, lines, balances, idempotency record and outbox message: one SaveChanges, one transaction.
                 await db.SaveChangesAsync(cancellationToken);
+                metrics.EntryPosted(isReversal: entry.ReversalOfEntryId is not null);
                 return response;
             }
             catch (DbUpdateException ex) when (ex.IsUniqueViolation(IdempotencyRecordConfiguration.PrimaryKeyName))
@@ -141,6 +145,7 @@ internal sealed partial class PostingService(
                 // A concurrent request with the same key committed first (we waited on its key lock).
                 // Its record is committed now, so this lookup cannot miss.
                 db.ChangeTracker.Clear();
+                metrics.IdempotentReplay();
                 return await FindStoredResponseAsync(idempotency, cancellationToken)
                     ?? throw new InvalidOperationException("Duplicate idempotency key reported but no record found.", ex);
             }
@@ -150,7 +155,9 @@ internal sealed partial class PostingService(
                 // (and first re-checks the idempotency key, in case a duplicate request won the race).
                 db.ChangeTracker.Clear();
                 var delay = Backoff(attempt);
-                LogRetry(logger, attempt, _options.MaxAttempts, delay.TotalMilliseconds, ex is DbUpdateConcurrencyException ? "concurrency conflict" : "deadlock");
+                var reason = ex is DbUpdateConcurrencyException ? "concurrency_conflict" : "deadlock";
+                metrics.PostingRetried(reason);
+                LogRetry(logger, attempt, _options.MaxAttempts, delay.TotalMilliseconds, reason);
                 await Task.Delay(delay, clock, cancellationToken);
             }
             catch (DbUpdateException ex) when (ex.IsUniqueViolation(ReversalIndex))

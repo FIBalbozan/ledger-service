@@ -18,6 +18,7 @@ public sealed class LedgerApiFactory(string connectionString, string rabbitMqCon
         // Tests that are not about the outbox should not have a background loop publishing their entries;
         // outbox tests either drive OutboxDispatcher themselves or turn the loop back on via Settings.
         builder.UseSetting("Outbox:DispatcherEnabled", "false");
+        builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
 
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
         {

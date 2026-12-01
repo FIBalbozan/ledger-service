@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ledger.Api.Observability;
 using Ledger.Api.Persistence;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,7 @@ internal sealed partial class OutboxDispatcher(
     IPublishEndpoint publisher,
     TimeProvider clock,
     IOptions<OutboxOptions> options,
+    LedgerMetrics metrics,
     ILogger<OutboxDispatcher> logger)
 {
     private readonly OutboxOptions _options = options.Value;
@@ -55,10 +57,12 @@ internal sealed partial class OutboxDispatcher(
             {
                 await PublishAsync(message, cancellationToken);
                 await MarkProcessedAsync(message, cancellationToken);
+                metrics.OutboxPublished();
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 LogPublishFailed(logger, ex, message.Id, message.Type, message.Attempts);
+                metrics.OutboxFailed();
                 await MarkFailedAsync(message, ex, cancellationToken);
             }
         }

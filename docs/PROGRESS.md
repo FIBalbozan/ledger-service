@@ -6,14 +6,37 @@
 - [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture (`35f2eaa`)
 - [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests (`ae5fc0d`)
 - [x] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests (`e0fa4c1`)
-- [x] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
-- [ ] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
+- [x] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests (`ccba941`)
+- [x] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
 - [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
 Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
-Phase 5 implemented: 79 unit + 69 integration tests pass (SQL Server + RabbitMQ containers); full suite green
-8/8 consecutive runs; format clean. Awaiting user review before committing phase 5.
+Phase 6 implemented: 79 unit + 73 integration tests pass (3/3 runs), Debug and Release builds clean, format clean.
+Full stack verified with `docker compose up --build` (API + consumer + SQL Server + RabbitMQ, and the observability
+profile). The CI workflow has not run yet: it runs on the first push. Awaiting user review before committing phase 6.
+
+## Observability, containers & CI summary (phase 6)
+- `Ledger.ServiceDefaults` (shared by API and consumer): Serilog to stdout (readable in Development, compact JSON
+  with `@tr`/`@sp` trace ids elsewhere; levels from `Serilog` config) and OpenTelemetry tracing/metrics
+  (HTTP client, SqlClient, runtime, MassTransit; ASP.NET Core in the API), OTLP export only when
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Logs stay on stdout (not OTLP).
+- API: Serilog request logging (one line per request, /health at Verbose); custom meter `Ledger.Api`
+  (`ledger.entries.posted`, `ledger.posting.retries`, `ledger.idempotency.replays`, `ledger.outbox.published`,
+  `ledger.outbox.failures`).
+- Health: `/health/live` (no dependencies), `/health/ready` (SQL Server, MassTransit bus, outbox). The outbox check is
+  Degraded (HTTP 200) when the oldest pending message is older than `Outbox:BacklogWarningThreshold` (5 min) or messages
+  are parked.
+- `OpenApi:Enabled` (default: Development) controls `/openapi/v1.json` and `/scalar`.
+- Dockerfiles: multi-stage, restore layer cached from project files, runtime `aspnet`/`runtime:11.0-resolute-chiseled-extra`
+  (distroless, non-root UID 1654, ICU for SqlClient). Images ~285 MB (API) / ~242 MB (consumer).
+- Compose: `api` (host 5080) and `consumer` services, depend on healthy SQL Server/RabbitMQ, migrations on startup;
+  `observability` profile adds the Aspire dashboard (13.6) on 18888. No container healthcheck for the chiseled images.
+- CI (`.github/workflows/ci.yml`): restore → `dotnet format --verify-no-changes` → Release build → all tests
+  (Testcontainers on the runner's Docker) with TRX artifact; second job validates compose and builds both images.
+- **Bug found by the compose run and fixed**: the SNAPSHOT isolation level of `/reconciliation` leaked into pooled
+  connections (SQL Server does not reset it), breaking the outbox claim (`READPAST`) for later requests. The service
+  now resets to READ COMMITTED before releasing the connection; regression test in `OutboxTests`.
 
 ## Outbox & messaging summary (phase 5)
 - `Ledger.Contracts.TransactionPosted` (primitives only). `OutboxMessages` row written in the same `SaveChanges` as
@@ -129,6 +152,12 @@ Phase 5 implemented: 79 unit + 69 integration tests pass (SQL Server + RabbitMQ 
 | Outbox vs MassTransit EF outbox | Hand-written | Show the mechanism explicitly; comparison goes in the README (phase 7). |
 | Consumer dedup | Inbox table, insert-first in the same transaction | Concurrent redeliveries collide on the PK instead of racing a SELECT. |
 
+| Shared host setup | `Ledger.ServiceDefaults` project | Same logging/telemetry in API and consumer without copy-paste (Aspire "service defaults" pattern). |
+| Container base image | Chiseled `-extra` (resolute) | Small attack surface, non-root; `-extra` for ICU (SqlClient needs globalization). |
+| Health semantics | live = process only; ready = dependencies; outbox backlog = Degraded | Avoid restart storms on DB outages; surface stuck events without taking the API out of rotation. |
+| Isolation level hygiene | Reset to READ COMMITTED after any SNAPSHOT use | SQL Server keeps isolation level across pooled connection reuse. |
+
 ## Open decisions
-- Retention: no purge job yet for `IdempotencyRecords` and processed `OutboxMessages` (indexes ready). Candidate: phase 6.
-- Dead (parked) outbox messages have no admin endpoint yet; visible in the table only.
+- Retention: no purge job yet for `IdempotencyRecords` and processed `OutboxMessages` (indexes ready). Not in scope so
+  far; to be listed under "what I'd do next" in the README unless the user wants it implemented.
+- Dead (parked) outbox messages have no admin endpoint yet; visible in the table and via the Degraded health check.

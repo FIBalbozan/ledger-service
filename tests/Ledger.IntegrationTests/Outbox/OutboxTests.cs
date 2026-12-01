@@ -167,6 +167,27 @@ public class OutboxTests(TestInfrastructure infrastructure) : IntegrationTest(in
         (await DispatchOnceAsync()).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Reconciliation_does_not_leak_snapshot_isolation_into_pooled_connections()
+    {
+        // Regression: reconciliation reads in a SNAPSHOT transaction. SQL Server keeps a connection's isolation
+        // level when the connection goes back to the pool, so the next user of that connection (here the
+        // dispatcher, whose claim uses READPAST, which SNAPSHOT forbids) used to fail. Found by running the stack
+        // in docker compose.
+        var transactionIds = await PostTransfersAsync(3);
+
+        for (var i = 0; i < 5; i++)
+        {
+            (await Api.ReconcileAsync()).IsConsistent.ShouldBeTrue();
+        }
+
+        await DrainOutboxAsync();
+
+        await using var scope = CreateDbScope();
+        (await scope.Db.OutboxMessages.CountAsync(m => m.ProcessedAt == null, Ct)).ShouldBe(0);
+        (await scope.Db.OutboxMessages.CountAsync(Ct)).ShouldBe(transactionIds.Count);
+    }
+
     private async Task<List<Guid>> PostTransfersAsync(int count)
     {
         var from = await Api.CreateFundedAccountAsync(1_000_000);

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ledger.Contracts\Ledger.Contracts.csproj" />
+    <ProjectReference Include="..\Ledger.ServiceDefaults\Ledger.ServiceDefaults.csproj" />
   </ItemGroup>
 
 </Project>

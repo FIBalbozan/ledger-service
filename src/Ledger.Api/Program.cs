@@ -5,12 +5,23 @@ using Ledger.Api.Features.Idempotency;
 using Ledger.Api.Features.Outbox;
 using Ledger.Api.Features.Reconciliation;
 using Ledger.Api.Features.Transactions;
+using Ledger.Api.Observability;
 using Ledger.Api.Persistence;
+using Ledger.ServiceDefaults;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddLedgerObservability(
+    "ledger-api",
+    tracing => tracing.AddAspNetCoreInstrumentation(o => o.Filter = http => !http.Request.Path.StartsWithSegments("/health")),
+    metrics => metrics.AddAspNetCoreInstrumentation().AddMeter(LedgerMetrics.MeterName));
+
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<LedgerMetrics>();
 builder.Services.AddLedgerPersistence();
 
 builder.Services.AddOptions<PostingOptions>()
@@ -21,6 +32,7 @@ builder.Services.AddScoped<PostingService>();
 builder.Services.AddScoped<ReconciliationService>();
 builder.Services.AddSingleton<IdempotencyContextFactory>();
 builder.Services.AddLedgerMessaging(builder.Configuration);
+builder.Services.AddLedgerHealthChecks();
 
 // Errors: every failure is an RFC 9457 ProblemDetails response (with traceId).
 builder.Services.AddProblemDetails();
@@ -41,15 +53,27 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// One structured log event per request (method, path, status, elapsed), instead of the framework's chatty logs.
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "HTTP {RequestMethod:l} {RequestPath:l} responded {StatusCode} in {Elapsed:0.0} ms";
+    options.GetLevel = (http, _, exception) =>
+        exception is not null || http.Response.StatusCode >= 500 ? Serilog.Events.LogEventLevel.Error
+        : http.Request.Path.StartsWithSegments("/health") ? Serilog.Events.LogEventLevel.Verbose
+        : Serilog.Events.LogEventLevel.Information;
+});
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-if (app.Environment.IsDevelopment())
+// API docs: on in Development by default, switchable with OpenApi:Enabled (docker compose turns it on).
+if (app.Configuration.GetValue("OpenApi:Enabled", app.Environment.IsDevelopment()))
 {
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
 
+app.MapLedgerHealthChecks();
 app.MapAccountEndpoints();
 app.MapTransactionEndpoints();
 app.MapReconciliationEndpoints();

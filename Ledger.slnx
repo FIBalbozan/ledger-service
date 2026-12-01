@@ -4,6 +4,7 @@
     <Project Path="src/Ledger.Contracts/Ledger.Contracts.csproj" />
     <Project Path="src/Ledger.Api/Ledger.Api.csproj" />
     <Project Path="src/Ledger.SampleConsumer/Ledger.SampleConsumer.csproj" />
+    <Project Path="src/Ledger.ServiceDefaults/Ledger.ServiceDefaults.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ledger.Domain.Tests/Ledger.Domain.Tests.csproj" />
@@ -15,5 +16,6 @@
     <File Path="Directory.Packages.props" />
     <File Path="global.json" />
     <File Path="docker-compose.yml" />
+    <File Path=".github/workflows/ci.yml" />
   </Folder>
 </Solution>

@@ -25,9 +25,13 @@ Current status, phase checklist and open decisions live in `docs/PROGRESS.md` �
 dotnet build Ledger.slnx
 dotnet test --solution Ledger.slnx          # Microsoft Testing Platform (see global.json)
 dotnet test --project tests/Ledger.Domain.Tests   # unit tests only, no Docker needed
-docker compose up -d                        # SQL Server (localhost:14333) + RabbitMQ (localhost:5673, UI 15673)
+docker compose up -d sqlserver rabbitmq     # infra only: SQL Server (localhost:14333) + RabbitMQ (5673, UI 15673)
+docker compose up --build -d                # whole stack: + API (localhost:5080, /scalar) + sample consumer
 docker compose down                         # add -v to also drop the ledger volumes
 ```
+Observability profile: set `OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889` and run
+`docker compose --profile observability up --build -d` (dashboard on localhost:18888).
+CI: `.github/workflows/ci.yml` (format check, Release build, all tests, Docker image builds). Keep it green.
 Integration tests use Testcontainers and need Docker Desktop running.
 
 ```powershell
@@ -40,6 +44,7 @@ The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test
 ## Solution layout
 - `src/Ledger.Domain` — pure C#, **no package references** (enforced by `ArchitectureTests`). Entities and invariants.
 - `src/Ledger.Contracts` — message contracts shared by publisher and consumers.
+- `src/Ledger.ServiceDefaults` — Serilog + OpenTelemetry setup shared by the API and the consumer.
 - `src/Ledger.Api` — Minimal API endpoints, application services, EF Core persistence, outbox dispatcher.
   Organised by feature folders (`Features/Accounts`, `Features/Transactions`, ...), not by technical layer.
 - `src/Ledger.SampleConsumer` — worker that consumes `TransactionPosted` and deduplicates by message id.
@@ -66,6 +71,9 @@ The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test
 - Every committed entry also writes an `OutboxMessages` row in the same `SaveChanges`; `OutboxDispatcher` publishes
   via MassTransit (8.x only — v9 is commercial). Integration tests turn the background loop off by default and call
   `OutboxDispatcher.DispatchBatchAsync` directly; `BrokerProbe` and `SampleConsumerHost` observe the real broker.
+- Any code that uses SNAPSHOT (or any non-default) isolation must reset to READ COMMITTED before releasing the
+  connection: SQL Server keeps the isolation level on pooled connections (see `ReconciliationService`).
+- Logging: inject `ILogger<T>` and use `[LoggerMessage]` source-generated methods (analyzers enforce it).
 - Test hosts must use `services.UseSharedLoggerFactory()` (MassTransit's static LogContext; see `TestLogging`).
 - Concurrency tests release requests through a `TaskCompletionSource` gate; give them a large `Posting:MaxAttempts`
   when the assertion needs deterministic outcomes.

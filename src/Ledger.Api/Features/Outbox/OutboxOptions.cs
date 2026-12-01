@@ -27,4 +27,7 @@ public sealed class OutboxOptions
     public TimeSpan BaseRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
 
     public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The outbox health check reports Degraded when the oldest pending message is older than this.</summary>
+    public TimeSpan BacklogWarningThreshold { get; set; } = TimeSpan.FromMinutes(5);
 }
