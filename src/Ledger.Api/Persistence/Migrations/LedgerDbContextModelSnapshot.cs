@@ -16,7 +16,7 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201180400_AddLineSequenceAndSnapshotIsolation";
+    public override string LastMigrationId => "20261201182128_AddIdempotencyRecords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,48 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Ledger.Api.Features.Idempotency.IdempotencyRecord", b =>
+            {
+                b.Property<string>("Key")
+                    .HasMaxLength(255)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(255)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("JournalEntryId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Location")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("RequestFingerprint")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("char(64)")
+                    .IsFixedLength();
+
+                b.Property<string>("ResponseBody")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<int>("StatusCode")
+                    .HasColumnType("int");
+
+                b.HasKey("Key")
+                    .HasName("PK_IdempotencyRecords");
+
+                b.HasIndex("CreatedAt");
+
+                b.HasIndex("JournalEntryId");
+
+                b.ToTable("IdempotencyRecords");
+            });
 
         modelBuilder.Entity("Ledger.Domain.Account", b =>
             {
@@ -154,6 +196,15 @@ partial class LedgerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_JournalLines_Amount_Positive", "[Amount] > 0");
                     });
+            });
+
+        modelBuilder.Entity("Ledger.Api.Features.Idempotency.IdempotencyRecord", b =>
+            {
+                b.HasOne("Ledger.Domain.JournalEntry", null)
+                    .WithMany()
+                    .HasForeignKey("JournalEntryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Ledger.Domain.JournalEntry", b =>

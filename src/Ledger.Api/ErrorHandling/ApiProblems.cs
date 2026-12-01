@@ -34,4 +34,7 @@ internal static class ApiErrors
     public const string TransactionAlreadyReversed = "transaction_already_reversed";
     public const string InvalidCursor = "invalid_cursor";
     public const string InvalidPageSize = "invalid_page_size";
+    public const string IdempotencyKeyRequired = "idempotency_key_required";
+    public const string InvalidIdempotencyKey = "invalid_idempotency_key";
+    public const string IdempotencyKeyReused = "idempotency_key_reused";
 }

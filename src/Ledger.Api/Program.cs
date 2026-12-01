@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Ledger.Api.ErrorHandling;
 using Ledger.Api.Features.Accounts;
+using Ledger.Api.Features.Idempotency;
 using Ledger.Api.Features.Reconciliation;
 using Ledger.Api.Features.Transactions;
 using Ledger.Api.Persistence;
@@ -17,6 +18,7 @@ builder.Services.AddOptions<PostingOptions>()
     .ValidateOnStart();
 builder.Services.AddScoped<PostingService>();
 builder.Services.AddScoped<ReconciliationService>();
+builder.Services.AddSingleton<IdempotencyContextFactory>();
 
 // Errors: every failure is an RFC 9457 ProblemDetails response (with traceId).
 builder.Services.AddProblemDetails();

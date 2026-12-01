@@ -145,7 +145,9 @@ public class TransactionsApiTests(SqlServerFixture sqlServer) : IntegrationTest(
         var to = await Api.CreateAccountAsync();
         var transfer = await Api.TransferOkAsync(from.Id, to.Id, 100);
 
-        var response = await Client.PostAsync($"/transactions/{transfer.Id}/reverse", content: null, Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/transactions/{transfer.Id}/reverse");
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var response = await Client.SendAsync(request, Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         (await LedgerApi.ReadAsync<TransactionResponse>(response)).Description.ShouldBe($"Reversal of {transfer.Id}");

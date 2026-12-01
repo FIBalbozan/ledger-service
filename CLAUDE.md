@@ -59,6 +59,8 @@ The `PersistenceTests.The_model_has_no_changes_missing_from_the_migrations` test
 - Errors: domain rule → 422 via `DomainExceptionHandler`; API-level problems via `ApiProblems` with an `errorCode`.
 - Uniqueness races are handled by catching unique-index violations (`SqlServerErrors.IsUniqueViolation`), never check-then-insert.
 - Anything that changes balances goes through `PostingService` (retry on stale rowversion/deadlock, one `SaveChanges`).
+  Entry-creating endpoints require `Idempotency-Key`; the record is saved in the same `SaveChanges` as the entry.
+  Test helpers in `LedgerApi` send a fresh key unless a test passes one.
 - Errors: domain rule → `DomainException` (422); other expected failures → `ApiException` (404/409/400/422);
   both mapped in `ErrorHandling/ApiExceptionHandler`.
 - Concurrency tests release requests through a `TaskCompletionSource` gate; give them a large `Posting:MaxAttempts`

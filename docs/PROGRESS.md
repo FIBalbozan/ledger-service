@@ -4,16 +4,33 @@
 - [x] **Phase 0** — Solution skeleton, repo config, docker-compose (SQL Server + RabbitMQ), CLAUDE.md, PROGRESS.md (`9429c73`)
 - [x] **Phase 1** — Domain model (Account, JournalEntry, JournalLine, Currency) + unit tests (`f74c403`)
 - [x] **Phase 2** — EF Core persistence, first migration, Accounts API, Testcontainers fixture (`35f2eaa`)
-- [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests
-- [ ] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests
+- [x] **Phase 3** — Journal entries, transfers, reversals, balances, optimistic concurrency + retry, reconciliation, concurrency tests (`ae5fc0d`)
+- [x] **Phase 4** — Idempotency (`Idempotency-Key`) + race tests
 - [ ] **Phase 5** — Transactional outbox, dispatcher, MassTransit/RabbitMQ, sample consumer + tests
 - [ ] **Phase 6** — Serilog, health checks, OpenTelemetry, Dockerfiles, compose for API/consumer, GitHub Actions CI
 - [ ] **Phase 7** — README (Mermaid diagrams, run instructions, design decisions) + ADRs in `docs/adr/`
 
 ## Current status
 Public repository: https://github.com/FIBalbozan/ledger-service (`main`). Each approved phase is committed and pushed.
-Phase 3 implemented: 79 unit + 51 integration tests pass (full suite stable over repeated runs; concurrency
-classes 10/10 runs), format clean. Awaiting user review before committing phase 3.
+Phase 4 implemented: 79 unit + 62 integration tests pass; idempotency + concurrency classes green 10/10 runs;
+format clean. Awaiting user review before committing phase 4.
+
+## Idempotency summary (phase 4)
+- Required `Idempotency-Key` header (1-255 visible ASCII) on `POST /transactions`, `POST /transfers`,
+  `POST /transactions/{id}/reverse`. Missing → 400 `idempotency_key_required`; malformed → 400 `invalid_idempotency_key`.
+- `IdempotencyRecords` table: PK = key; fingerprint = SHA-256 of method + lower-cased path + bound request re-serialized
+  with the API JSON options (formatting/property order do not matter); stored status, exact JSON body, Location,
+  JournalEntryId, CreatedAt.
+- Written in the same `SaveChanges` as the entry → no "in progress" state. Each attempt first looks the key up:
+  same fingerprint → replay (same status/body/Location + `Idempotent-Replayed: true`); different → 422
+  `idempotency_key_reused`. Concurrent duplicates: the loser's INSERT waits on the winner's key lock, then gets a
+  duplicate-key error → reads the committed record → replay.
+- Only successful (201) outcomes are stored: a rejected request (e.g. insufficient funds) can be retried with the
+  same key once the cause is fixed.
+- First response and replays are written by the same `StoredJsonResult`, so bodies are byte-identical.
+- Tests: replay, canonical-body replay, reuse with different payload / other endpoint (422), reversal retry replays
+  instead of 409, rejected request not remembered, header validation, 20 parallel identical requests → 1 entry,
+  20 parallel different requests with one key → 1 entry + 19 × 422.
 
 ## Transactions, balances & concurrency summary (phase 3)
 - Endpoints: `POST /transactions`, `GET /transactions/{id}`, `POST /transactions/{id}/reverse`, `POST /transfers`,
@@ -86,5 +103,9 @@ classes 10/10 runs), format clean. Awaiting user review before committing phase 
 | Transfer currency | Required in the request | The client states the currency it intends; a mismatch is rejected rather than inferred. |
 | GitHub | Public repo `FIBalbozan/ledger-service`; push after each approved commit | User asked to follow progress on GitHub (2026-12-01). |
 
+| Idempotency key scope | Key alone is the PK | One key = one operation; with auth it would become (ClientId, Key). |
+| Key reuse with different payload | 422 | IETF Idempotency-Key draft: 422 for reuse, 409 for "still processing" (impossible here). |
+| Which outcomes are stored | Only 2xx | Business rejections may succeed later (e.g. after funding); storing them would block a valid retry. |
+
 ## Open decisions
-- None blocking.
+- Idempotency record retention: no purge job yet (index on `CreatedAt` is ready). Candidate: phase 6 background job, e.g. 24h-7d.

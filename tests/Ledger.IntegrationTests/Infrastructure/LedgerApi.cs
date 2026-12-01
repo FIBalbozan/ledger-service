@@ -39,8 +39,17 @@ public sealed class LedgerApi(HttpClient client)
         return wallet;
     }
 
-    public Task<HttpResponseMessage> TransferAsync(Guid from, Guid to, long amount, string currency = "EUR", string? description = null) =>
-        client.PostAsJsonAsync("/transfers", new TransferRequest(from, to, amount, currency, description), Json, Ct);
+    /// <summary>Sends a POST with an <c>Idempotency-Key</c>: a fresh one unless the test supplies its own.</summary>
+    public Task<HttpResponseMessage> PostWithKeyAsync<T>(string url, T body, string? idempotencyKey = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body, options: Json) };
+        request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString());
+        return client.SendAsync(request, Ct);
+    }
+
+    public Task<HttpResponseMessage> TransferAsync(
+        Guid from, Guid to, long amount, string currency = "EUR", string? description = null, string? idempotencyKey = null) =>
+        PostWithKeyAsync("/transfers", new TransferRequest(from, to, amount, currency, description), idempotencyKey);
 
     public async Task<TransactionResponse> TransferOkAsync(Guid from, Guid to, long amount, string currency = "EUR")
     {
@@ -50,10 +59,10 @@ public sealed class LedgerApi(HttpClient client)
     }
 
     public Task<HttpResponseMessage> PostTransactionAsync(string currency, params PostingLineRequest[] lines) =>
-        client.PostAsJsonAsync("/transactions", new PostTransactionRequest("Test entry", currency, lines), Json, Ct);
+        PostWithKeyAsync("/transactions", new PostTransactionRequest("Test entry", currency, lines));
 
-    public Task<HttpResponseMessage> ReverseAsync(Guid transactionId, string? description = null) =>
-        client.PostAsJsonAsync($"/transactions/{transactionId}/reverse", new ReverseTransactionRequest(description), Json, Ct);
+    public Task<HttpResponseMessage> ReverseAsync(Guid transactionId, string? description = null, string? idempotencyKey = null) =>
+        PostWithKeyAsync($"/transactions/{transactionId}/reverse", new ReverseTransactionRequest(description), idempotencyKey);
 
     public async Task<long> BalanceAsync(Guid accountId) =>
         (await client.GetFromJsonAsync<AccountBalanceResponse>($"/accounts/{accountId}/balance", Json, Ct))!.Balance;

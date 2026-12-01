@@ -1,7 +1,9 @@
 using Ledger.Api.ErrorHandling;
+using Ledger.Api.Features.Idempotency;
 using Ledger.Api.Persistence;
 using Ledger.Domain;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.Api.Features.Transactions;
@@ -15,6 +17,8 @@ internal static class TransactionEndpoints
         transactions.MapPost("/", PostTransaction)
             .WithName(nameof(PostTransaction))
             .WithSummary("Post a balanced journal entry")
+            .WithDescription(IdempotencyDescription)
+            .Produces<TransactionResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -26,6 +30,9 @@ internal static class TransactionEndpoints
         transactions.MapPost("/{id:guid}/reverse", ReverseTransaction)
             .WithName(nameof(ReverseTransaction))
             .WithSummary("Post the entry that exactly cancels a previous one")
+            .WithDescription(IdempotencyDescription)
+            .Produces<TransactionResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -34,6 +41,8 @@ internal static class TransactionEndpoints
             .WithTags("Transfers")
             .WithName(nameof(PostTransfer))
             .WithSummary("Move money between two accounts (a two-line journal entry)")
+            .WithDescription(IdempotencyDescription)
+            .Produces<TransactionResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -41,38 +50,57 @@ internal static class TransactionEndpoints
         return app;
     }
 
-    private static async Task<Created<TransactionResponse>> PostTransaction(
+    private const string IdempotencyDescription =
+        "Requires an `Idempotency-Key` header (a new random value, e.g. a UUID, per operation). " +
+        "Retrying with the same key and the same request returns the original response (with `Idempotent-Replayed: true`) " +
+        "and creates no new entry; the same key with a different request returns 422 `idempotency_key_reused`.";
+
+    private static async Task<StoredJsonResult> PostTransaction(
         PostTransactionRequest request,
+        [FromHeader(Name = IdempotencyHeaders.Key)] string? idempotencyKey,
+        HttpRequest http,
+        IdempotencyContextFactory idempotency,
         PostingService posting,
         CancellationToken cancellationToken)
     {
+        var context = idempotency.Create(http, idempotencyKey, request);
         var lines = request.Lines.Select(l => new PostingLine(l.AccountId, l.Direction, l.Amount)).ToList();
-        var entry = await posting.PostAsync(request.Description, Currency.FromCode(request.Currency), lines, cancellationToken);
-        return Created(entry);
+        return new StoredJsonResult(await posting.PostAsync(request.Description, Currency.FromCode(request.Currency), lines, context, cancellationToken));
     }
 
-    private static async Task<Created<TransactionResponse>> PostTransfer(
+    private static async Task<StoredJsonResult> PostTransfer(
         TransferRequest request,
+        [FromHeader(Name = IdempotencyHeaders.Key)] string? idempotencyKey,
+        HttpRequest http,
+        IdempotencyContextFactory idempotency,
         PostingService posting,
         CancellationToken cancellationToken)
     {
+        var context = idempotency.Create(http, idempotencyKey, request);
+
         // A transfer is just a two-line entry: debit the destination, credit the source.
-        var entry = await posting.PostAsync(
+        var response = await posting.PostAsync(
             request.Description ?? "Transfer",
             Currency.FromCode(request.Currency),
             [PostingLine.Debit(request.ToAccountId, request.Amount), PostingLine.Credit(request.FromAccountId, request.Amount)],
+            context,
             cancellationToken);
-        return Created(entry);
+        return new StoredJsonResult(response);
     }
 
-    private static async Task<Created<TransactionResponse>> ReverseTransaction(
+    private static async Task<StoredJsonResult> ReverseTransaction(
         Guid id,
         ReverseTransactionRequest? request,
+        [FromHeader(Name = IdempotencyHeaders.Key)] string? idempotencyKey,
+        HttpRequest http,
+        IdempotencyContextFactory idempotency,
         PostingService posting,
         CancellationToken cancellationToken)
     {
-        var reversal = await posting.ReverseAsync(id, request?.Description, cancellationToken);
-        return Created(reversal);
+        // An empty body and {} mean the same thing, so they must produce the same fingerprint.
+        request ??= new ReverseTransactionRequest();
+        var context = idempotency.Create(http, idempotencyKey, request);
+        return new StoredJsonResult(await posting.ReverseAsync(id, request.Description, context, cancellationToken));
     }
 
     private static async Task<Results<Ok<TransactionResponse>, ProblemHttpResult>> GetTransaction(
@@ -85,7 +113,4 @@ internal static class TransactionEndpoints
             ? ApiProblems.NotFound(ApiErrors.TransactionNotFound, $"Transaction {id} does not exist.")
             : TypedResults.Ok(TransactionResponse.From(entry));
     }
-
-    private static Created<TransactionResponse> Created(JournalEntry entry) =>
-        TypedResults.Created($"/transactions/{entry.Id}", TransactionResponse.From(entry));
 }
