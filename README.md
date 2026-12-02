@@ -29,6 +29,7 @@ are done correctly, tested against real infrastructure, and explained:
 - [Trade-offs and limitations](#trade-offs-and-limitations)
 - [What I would do next](#what-i-would-do-next)
 - [Project layout](#project-layout)
+- [License](#license)
 
 ## Quick start
 
@@ -441,3 +442,7 @@ docs/
 Serilog, OpenTelemetry, Scalar, xUnit v3, Shouldly, Testcontainers, Docker Compose, GitHub Actions.
 MassTransit stays on 8.x (Apache-2.0) because v9 is commercially licensed; Shouldly is used instead of
 FluentAssertions (commercial since v8).
+
+## License
+
+[MIT](LICENSE) © 2026 Ferhat Balbozan
